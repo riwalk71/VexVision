@@ -20,7 +20,9 @@ void emit_csv_rows_for_current_snapshot(
     vex::brain& brain,
     int selectedNeuron,
     int selectedProximity,
-    int sampleIndex
+    int sampleIndex,
+    double xDegrees,
+    double yDegrees
 ) {
     const int timestamp = static_cast<int>(brain.timer(vex::msec));
     const int objectCount = AIVision.objectCount;
@@ -29,12 +31,14 @@ void emit_csv_rows_for_current_snapshot(
     // Emit one explicit row for "no objects found"
     if (objectCount == 0) {
         std::printf(
-            "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n",
+            "%d,%d,%d,%d,%d,%f,%f,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n",
             timestamp,          // t_ms
             sampleIndex,        // sample_index
             runId,              // run_id
             selectedNeuron,     // selected neuron
             selectedProximity,  // selected proximity
+            0.0,                  // x_degrees
+            0.0,                  // y_degrees
             -1,                 // obj_index
             0,                  // obj_count
             0,                  // exists
@@ -54,12 +58,14 @@ void emit_csv_rows_for_current_snapshot(
         const auto& obj = AIVision.objects[i];
 
         std::printf(
-            "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n",
+            "%d,%d,%d,%d,%d,%f,%f,%d,%d,%d,%d,%d,%d,%d,%d,%d,%ld,%d\n",
             timestamp,                  // t_ms
             sampleIndex,                // sample_index
             runId,                      // run_id
             selectedNeuron,             // selected neuron
             selectedProximity,          // selected proximity
+            xDegrees,                   // x_degrees
+            yDegrees,                   // y_degrees
             i,                          // obj_index
             objectCount,                // obj_count
             obj.exists ? 1 : 0,         // exists
@@ -101,6 +107,9 @@ int main() {
     int selectedNeuron = 3;
     int selectedProximity = PROX_MID;
     bool collecting = false;
+    
+    double xZeroDeg = 0.0;
+    double yZeroDeg = 0.0;
 
     int nextSampleTime = 0;
     int samplesCollected = 0;
@@ -113,7 +122,7 @@ int main() {
 
     // CSV header
     std::printf(
-        "t_ms,sample_index,run_id,selected_neuron,selected_proximity,obj_index,obj_count,exists,centerX,centerY,width,height,originX,originY,id,score\n"
+        "t_ms,sample_index,run_id,selected_neuron,selected_proximity,x_degrees,y_degrees,obj_index,obj_count,exists,centerX,centerY,width,height,originX,originY,id,score\n"
     );
 
     while (true) {
@@ -122,12 +131,21 @@ int main() {
         if (touched_box != BOX_NONE) {
             
             if (touched_box == BOX_COLLECT) {
+                
                 if (!collecting) {
+                    
                     collecting = true;
                     samplesCollected = 0;
                     detectedBoxes.clear();
+
+                    XTracker.resetPosition();
+                    YTracker.resetPosition();
+                    xZeroDeg = XTracker.position(degrees);
+                    yZeroDeg = YTracker.position(degrees);
+
                     nextSampleTime = static_cast<int>(Brain.timer(msec));
                 }
+
             } else if (!collecting) {
                 if (touched_box >= 0 && touched_box <= 6) {
                     selectedNeuron = touched_box;
@@ -155,7 +173,9 @@ int main() {
                     Brain,
                     selectedNeuron,
                     selectedProximity,
-                    samplesCollected
+                    samplesCollected,
+                    XTracker.position(degrees) - xZeroDeg,
+                    YTracker.position(degrees) - yZeroDeg
                 );
 
                 samplesCollected++;
