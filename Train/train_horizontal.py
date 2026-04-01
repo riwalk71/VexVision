@@ -11,7 +11,7 @@ def build_model(input_size: int) -> tf.keras.Model:
         tf.keras.layers.Input(shape=(input_size,)),
         tf.keras.layers.Dense(16, activation="relu"),
         tf.keras.layers.Dense(16, activation="relu"),
-        tf.keras.layers.Dense(7, activation="softmax"),
+        tf.keras.layers.Dense(3, activation="softmax"),
     ])
     model.compile(
         optimizer="adam",
@@ -72,7 +72,7 @@ def main() -> None:
     train_loss, train_acc = model.evaluate(X_train, y_train, verbose=0)
 
     y_pred = np.argmax(model.predict(X_val, verbose=0), axis=1)
-    confusion = tf.math.confusion_matrix(y_val, y_pred, num_classes=7).numpy().tolist()
+    confusion = tf.math.confusion_matrix(y_val, y_pred, num_classes=3).numpy().tolist()
 
     model.save(args.model_out)
     export_dense_model_weights(model, args.weights_out)

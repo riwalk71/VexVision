@@ -5,22 +5,20 @@
 #include <string>
 #include <vector>
 
-constexpr int BOX_NONE = -1;
-constexpr int BOX_COLLECT = 100;
-
-constexpr int BOX_PROX_NEAR = 200;
-constexpr int BOX_PROX_MID  = 201;
-constexpr int BOX_PROX_FAR  = 202;
-
-constexpr int PROX_NEAR = 0;
-constexpr int PROX_MID  = 1;
-constexpr int PROX_FAR  = 2;
+constexpr int BOX_NONE = 0;
+constexpr int BOX_CALIBRATE = 1;
+constexpr int BOX_COLLECT = 2;
 
 struct DetectedBox {
     int originX;
     int originY;
     int width;
     int height;
+};
+
+struct PoseSample {
+    double xDegrees;
+    double yDegrees;
 };
 
 class Button {
@@ -49,12 +47,19 @@ class Button {
     bool contains(int pressX, int pressY) const;
 };
 
-void refresh_boxes(int selectedNeuron, int selectedProximity, bool collecting);
+void refresh_ui(bool calibrating, bool calibrated, bool collecting);
 
 void draw_touch_boxes(
     vex::brain& brain,
+    bool calibrating,
+    bool calibrated,
     bool collecting,
-    const std::vector<DetectedBox>& detectedBoxes
+    const std::vector<DetectedBox>& detectedBoxes,
+    const std::vector<PoseSample>& collectedSamples,
+    double currentXDegrees,
+    double currentYDegrees,
+    double xExtents,
+    double yExtents
 );
 
-int get_touched_box(vex::brain& brain, bool collecting);
+int get_touched_box(vex::brain& brain);
