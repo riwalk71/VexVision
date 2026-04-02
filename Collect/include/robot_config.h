@@ -7,3 +7,6 @@ extern vex::aivision::colordesc BLUEBLOCK;
 extern vex::aivision::colordesc GOALORANGE;
 
 extern vex::aivision AIVision;
+
+extern vex::rotation XTracker;
+extern vex::rotation YTracker;

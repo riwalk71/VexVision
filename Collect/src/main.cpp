@@ -3,6 +3,8 @@
 #include "brain_ui.h"
 #include "robot_config.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <vector>
 
@@ -11,41 +13,33 @@ using namespace vex;
 vex::brain Brain;
 
 constexpr int SAMPLE_PERIOD_MS = 200;
-constexpr int TARGET_SAMPLE_COUNT = 100;
 constexpr int MAX_OBJECTS_PER_SNAPSHOT = 24;
 
-
-// Emit one CSV row per detected object for a single snapshot/frame.
 void emit_csv_rows_for_current_snapshot(
     vex::brain& brain,
-    int selectedNeuron,
-    int selectedProximity,
-    int sampleIndex
+    int sampleIndex,
+    double xDegrees,
+    double yDegrees
 ) {
     const int timestamp = static_cast<int>(brain.timer(vex::msec));
     const int objectCount = AIVision.objectCount;
-    const int runId = selectedProximity * 7 + selectedNeuron;
 
-    // Emit one explicit row for "no objects found"
     if (objectCount == 0) {
         std::printf(
-            "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n",
-            timestamp,          // t_ms
-            sampleIndex,        // sample_index
-            runId,              // run_id
-            selectedNeuron,     // selected neuron
-            selectedProximity,  // selected proximity
-            -1,                 // obj_index
-            0,                  // obj_count
-            0,                  // exists
-            0,                  // centerX
-            0,                  // centerY
-            0,                  // width
-            0,                  // height
-            0,                  // originX
-            0,                  // originY
-            0,                  // id
-            0                   // score
+            "%d,%d,%f,%f,%d,%d,%d,%d,%d,%d,%d,%d,%d\n",
+            timestamp,
+            sampleIndex,
+            xDegrees,
+            yDegrees,
+            -1,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
         );
         return;
     }
@@ -54,23 +48,20 @@ void emit_csv_rows_for_current_snapshot(
         const auto& obj = AIVision.objects[i];
 
         std::printf(
-            "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n",
-            timestamp,                  // t_ms
-            sampleIndex,                // sample_index
-            runId,                      // run_id
-            selectedNeuron,             // selected neuron
-            selectedProximity,          // selected proximity
-            i,                          // obj_index
-            objectCount,                // obj_count
-            obj.exists ? 1 : 0,         // exists
+            "%d,%d,%f,%f,%d,%d,%d,%d,%d,%d,%d,%d,%d\n",
+            timestamp,
+            sampleIndex,
+            xDegrees,
+            yDegrees,
+            i,
+            objectCount,
+            obj.exists ? 1 : 0,
             obj.centerX,
             obj.centerY,
             obj.width,
             obj.height,
             obj.originX,
-            obj.originY,
-            obj.id,
-            obj.score
+            obj.originY
         );
     }
 }
@@ -98,77 +89,150 @@ std::vector<DetectedBox> read_detected_boxes_from_snapshot() {
 }
 
 int main() {
-    int selectedNeuron = 3;
-    int selectedProximity = PROX_MID;
+    bool calibrating = false;
+    bool calibrated = false;
     bool collecting = false;
+
+    double xZeroDeg = 0.0;
+    double yZeroDeg = 0.0;
+    double currentXDegrees = 0.0;
+    double currentYDegrees = 0.0;
+
+    //  Default the extents to one quarter wheel turn in each direction
+    double xExtents = 90.0;
+    double yExtents = 90.0;
 
     int nextSampleTime = 0;
     int samplesCollected = 0;
-    
+    int sampleIndex = 0;
+
     std::vector<DetectedBox> detectedBoxes;
+    std::vector<PoseSample> collectedSamples;
 
     Brain.resetTimer();
-    refresh_boxes(selectedNeuron, selectedProximity, collecting);
-    draw_touch_boxes(Brain, collecting, detectedBoxes);
 
-    // CSV header
-    std::printf(
-        "t_ms,sample_index,run_id,selected_neuron,selected_proximity,obj_index,obj_count,exists,centerX,centerY,width,height,originX,originY,id,score\n"
+    XTracker.resetPosition();
+    YTracker.resetPosition();
+    xZeroDeg = XTracker.position(degrees);
+    yZeroDeg = YTracker.position(degrees);
+
+    nextSampleTime = static_cast<int>(Brain.timer(msec));
+
+    refresh_ui(calibrating, calibrated, collecting);
+    draw_touch_boxes(
+        Brain,
+        calibrating,
+        calibrated,
+        collecting,
+        detectedBoxes,
+        collectedSamples,
+        currentXDegrees,
+        currentYDegrees,
+        xExtents,
+        yExtents
     );
 
     while (true) {
-        const int touched_box = get_touched_box(Brain, collecting);
+        AIVision.takeSnapshot(GOALORANGE, MAX_OBJECTS_PER_SNAPSHOT);
+        detectedBoxes = read_detected_boxes_from_snapshot();
 
-        if (touched_box != BOX_NONE) {
-            
-            if (touched_box == BOX_COLLECT) {
-                if (!collecting) {
-                    collecting = true;
-                    samplesCollected = 0;
-                    detectedBoxes.clear();
-                    nextSampleTime = static_cast<int>(Brain.timer(msec));
-                }
-            } else if (!collecting) {
-                if (touched_box >= 0 && touched_box <= 6) {
-                    selectedNeuron = touched_box;
-                } else if (touched_box == BOX_PROX_NEAR) {
-                    selectedProximity = PROX_NEAR;
-                } else if (touched_box == BOX_PROX_MID) {
-                    selectedProximity = PROX_MID;
-                } else if (touched_box == BOX_PROX_FAR) {
-                    selectedProximity = PROX_FAR;
-                }
+        currentXDegrees = XTracker.position(degrees) - xZeroDeg;
+        currentYDegrees = YTracker.position(degrees) - yZeroDeg;
+
+        if (calibrating) {
+            const double absX = std::abs(currentXDegrees);
+            if (absX > xExtents) {
+                xExtents = absX;
             }
 
-            refresh_boxes(selectedNeuron, selectedProximity, collecting);
-            draw_touch_boxes(Brain, collecting, detectedBoxes);
+            if (currentYDegrees > yExtents) {
+                yExtents = currentYDegrees;
+            }
         }
 
-        if (collecting) {
-            AIVision.takeSnapshot(GOALORANGE, MAX_OBJECTS_PER_SNAPSHOT);
-            detectedBoxes = read_detected_boxes_from_snapshot();
+        const int touched_box = get_touched_box(Brain);
 
-            const int now = static_cast<int>(Brain.timer(msec));
-            if (now >= nextSampleTime) {
+        if (touched_box == BOX_CALIBRATE) {
+            if (!calibrating && !calibrated) {
+                calibrating = true;
+                XTracker.resetPosition();
+                YTracker.resetPosition();
+                xZeroDeg = XTracker.position(degrees);
+                yZeroDeg = YTracker.position(degrees);
+            } else if (calibrating && !calibrated) {
+                calibrating = false;
+                calibrated = true;
+            }
 
-                emit_csv_rows_for_current_snapshot(
-                    Brain,
-                    selectedNeuron,
-                    selectedProximity,
-                    samplesCollected
+            refresh_ui(calibrating, calibrated, collecting);
+        }
+
+        if (touched_box == BOX_COLLECT && calibrated) {
+
+            if (!collecting) {
+                
+                std::printf(
+                    "t_ms,sample_index,x_degrees,y_degrees,obj_index,obj_count,exists,centerX,centerY,width,height,originX,originY\n"
                 );
 
-                samplesCollected++;
-                nextSampleTime += SAMPLE_PERIOD_MS;
+                collecting = true;
+                samplesCollected = 0;
+                collectedSamples.clear();
 
-                if (samplesCollected >= TARGET_SAMPLE_COUNT) {
-                    collecting = false;
-                    detectedBoxes.clear();
-                    refresh_boxes(selectedNeuron, selectedProximity, collecting);
-                }
-
-                draw_touch_boxes(Brain, collecting, detectedBoxes);
+                XTracker.resetPosition();
+                YTracker.resetPosition();
+                xZeroDeg = XTracker.position(degrees);
+                yZeroDeg = YTracker.position(degrees);
+                
+                nextSampleTime = static_cast<int>(Brain.timer(msec));
+            } else {
+                std::printf("__END__\n");
+                collecting = false;
+                collectedSamples.clear();
             }
+
+            refresh_ui(calibrating, calibrated, collecting);
+        }
+
+        const int now = static_cast<int>(Brain.timer(msec));
+
+        if(now >= nextSampleTime) {
+
+            if (collecting) {
+                
+                if (
+                    collectedSamples.empty() ||
+                    (std::abs(collectedSamples.back().xDegrees - currentXDegrees) +
+                    std::abs(collectedSamples.back().yDegrees - currentYDegrees)) > 2.0
+                ) {
+                    collectedSamples.push_back({currentXDegrees, currentYDegrees});
+
+                    emit_csv_rows_for_current_snapshot(
+                        Brain,
+                        sampleIndex,
+                        currentXDegrees,
+                        currentYDegrees
+                    );
+
+                    samplesCollected++;
+                    sampleIndex++;
+                }
+            }
+            
+            draw_touch_boxes(
+                Brain,
+                calibrating,
+                calibrated,
+                collecting,
+                detectedBoxes,
+                collectedSamples,
+                currentXDegrees,
+                currentYDegrees,
+                xExtents,
+                yExtents
+            );
+
+            nextSampleTime += SAMPLE_PERIOD_MS;
         }
 
         wait(5, msec);
