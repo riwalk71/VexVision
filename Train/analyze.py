@@ -218,29 +218,37 @@ def get_valid_detections(input_df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def draw_detection_boxes(ax, detections: pd.DataFrame) -> None:
+def draw_detection_boxes(
+    ax,
+    detections: pd.DataFrame,
+    facecolor: str = "blue",
+    fill_alpha: float = 0.01,
+    draw_outline: bool = True,
+) -> None:
+    if draw_outline:
+        for _, row in detections.iterrows():
+            rect = Rectangle(
+                (row["originX"], row["originY"]),
+                row["width"],
+                row["height"],
+                fill=False,
+                linewidth=1,
+                alpha=0.25,
+            )
+            ax.add_patch(rect)
+
     for _, row in detections.iterrows():
         rect = Rectangle(
             (row["originX"], row["originY"]),
             row["width"],
             row["height"],
-            fill=False,
-            linewidth=1,
-            alpha=0.25,
-        )
-        ax.add_patch(rect)
-    for _, row in detections.iterrows():
-        rect = Rectangle(
-            (row["originX"], row["originY"]),
-            row["width"],
-            row["height"],
-            facecolor="blue",     # fill color
-            edgecolor="none",     # remove border (important for clean heatmap)
-            alpha=0.01,           # VERY light so stacking creates intensity
+            facecolor=facecolor,
+            edgecolor="none",
+            alpha=fill_alpha,
         )
         ax.add_patch(rect)
 
-      
+
 def setup_camera_axes(
     ax,
     title: str,
@@ -284,7 +292,7 @@ def plot_category_box_grid(
 
     for ax, category in zip(axes_row, categories):
         category_df = plot_df[plot_df[category_column] == category]
-        draw_detection_boxes(ax, category_df)
+        draw_detection_boxes(ax, category_df, facecolor="blue", fill_alpha=0.01)
         setup_camera_axes(
             ax,
             title=f"{category_column} = {category}",
@@ -297,6 +305,7 @@ def plot_category_box_grid(
     plt.tight_layout()
     plt.savefig(output_file, dpi=200)
     plt.close()
+
 
 def plot_category_box_grid_2d(
     detections_df: pd.DataFrame,
@@ -337,7 +346,7 @@ def plot_category_box_grid_2d(
                 & (plot_df[y_category_column] == y_category)
             ]
 
-            draw_detection_boxes(ax, cell_df)
+            draw_detection_boxes(ax, cell_df, facecolor="blue", fill_alpha=0.01)
             setup_camera_axes(
                 ax,
                 title=f"x={x_category}, y={y_category}",
@@ -355,13 +364,70 @@ def plot_category_box_grid_2d(
     plt.close()
 
 
+def plot_confusion_box_grid(
+    detections_df: pd.DataFrame,
+    true_column: str,
+    predicted_column: str,
+    output_file: Path,
+    title: str,
+    frame_width: int = 320,
+    frame_height: int = 240,
+    num_classes: int = 3,
+) -> None:
+    missing = {true_column, predicted_column} - set(detections_df.columns)
+    if missing:
+        raise ValueError(f"CSV is missing required confusion columns: {sorted(missing)}")
+
+    plot_df = detections_df.dropna(subset=[true_column, predicted_column]).copy()
+    plot_df[true_column] = plot_df[true_column].astype(int)
+    plot_df[predicted_column] = plot_df[predicted_column].astype(int)
+
+    fig, axes = plt.subplots(
+        num_classes,
+        num_classes,
+        figsize=(6 * num_classes, 6 * num_classes),
+        squeeze=False,
+    )
+
+    for row_index in range(num_classes):
+        for col_index in range(num_classes):
+            ax = axes[row_index][col_index]
+
+            cell_df = plot_df[
+                (plot_df[true_column] == row_index)
+                & (plot_df[predicted_column] == col_index)
+            ]
+
+            facecolor = "#2ca02c" if row_index == col_index else "#d62728"
+            fill_alpha = 0.01
+
+            draw_detection_boxes(
+                ax,
+                cell_df,
+                facecolor=facecolor,
+                fill_alpha=fill_alpha,
+            )
+            setup_camera_axes(
+                ax,
+                title=f"true={row_index}, pred={col_index}",
+                frame_width=frame_width,
+                frame_height=frame_height,
+            )
+
+    fig.suptitle(title, fontsize=14)
+    output_file.parent.mkdir(parents=True, exist_ok=True)
+    plt.tight_layout()
+    plt.savefig(output_file, dpi=200)
+    plt.close()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Create graphics analyzing the collected training / validation data"
     )
     parser.add_argument(
         "csv_file",
-        help="Path to the input CSV file (for example: labeled.csv)",
+        help="Path to the input CSV file (for example: labeled.csv or categorized.csv)",
     )
     parser.add_argument(
         "output_dir",
@@ -443,6 +509,26 @@ def main() -> None:
         y_category_column="y_category",
         output_file=output_dir / "camera_boxes_by_x_and_y_category.png",
     )
+
+    if {"true_x_category", "predicted_x_category"}.issubset(df.columns):
+        plot_confusion_box_grid(
+            detections_df,
+            true_column="true_x_category",
+            predicted_column="predicted_x_category",
+            output_file=output_dir / "camera_boxes_by_horizontal_confusion.png",
+            title="Camera Detections by Horizontal Confusion",
+            num_classes=3,
+        )
+
+    if {"true_y_category", "predicted_y_category"}.issubset(df.columns):
+        plot_confusion_box_grid(
+            detections_df,
+            true_column="true_y_category",
+            predicted_column="predicted_y_category",
+            output_file=output_dir / "camera_boxes_by_proximity_confusion.png",
+            title="Camera Detections by Proximity Confusion",
+            num_classes=3,
+        )
 
 
 if __name__ == "__main__":

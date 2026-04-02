@@ -6,6 +6,7 @@ VALIDATION := rawdata/$(DATASET)/validation.csv
 
 DATA_FOLDER := data/$(DATASET)
 MODEL_FOLDER := models/$(DATASET)
+ANALYSIS_FOLDER := analysis/$(DATASET)
 OUTPUT_FOLDER := output/$(DATASET)
 
 OUTPUT := $(DATA_FOLDER)/dataset.npz
@@ -45,14 +46,10 @@ train: preprocess
 		--proximity-weights-out $(PROXIMITY_MODEL_WEIGHTS) \
 		--proximity-metrics-out $(PROXIMITY_MODEL_METRICS) \
 		--predictions-csv-out $(CATEGORIZED_CSV)
-# 	$(PYTHON) train_horizontal.py $(OUTPUT) \
-# 		--model-out $(HORIZONTAL_MODEL_OUT) \
-# 		--weights-out $(HORIZONTAL_MODEL_WEIGHTS) \
-# 		--metrics-out $(HORIZONTAL_MODEL_METRICS)
-# 	$(PYTHON) train_proximity.py $(OUTPUT) \
-# 		--model-out $() \
-# 		--weights-out $() \
-# 		--metrics-out $()
+
+analyze: train
+	mkdir -p $(ANALYSIS_FOLDER)
+	$(PYTHON) analyze.py $(CATEGORIZED_CSV) $(ANALYSIS_FOLDER)
 
 output: train
 	mkdir -p $(OUTPUT_FOLDER)
@@ -67,10 +64,11 @@ output: train
 		--cpp-out $(PROXIMITY_WEIGHTS_OUTPUT_CPP) \
 		--network-symbol PROXIMITY_NETWORK_DEF
 
-all: preprocess train output
+all: preprocess train analyze output
 
 clean:
 	rm -rf $(DATA_FOLDER)
 	rm -rf $(MODEL_FOLDER)
+	rm -rf $(ANALYSIS_FOLDER)
 	rm -rf $(OUTPUT_FOLDER)
 	

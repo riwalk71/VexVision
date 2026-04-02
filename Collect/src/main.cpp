@@ -170,12 +170,20 @@ int main() {
         if (touched_box == BOX_COLLECT && calibrated) {
 
             if (!collecting) {
+                
                 std::printf(
                     "t_ms,sample_index,x_degrees,y_degrees,obj_index,obj_count,exists,centerX,centerY,width,height,originX,originY\n"
                 );
+
                 collecting = true;
                 samplesCollected = 0;
                 collectedSamples.clear();
+
+                XTracker.resetPosition();
+                YTracker.resetPosition();
+                xZeroDeg = XTracker.position(degrees);
+                yZeroDeg = YTracker.position(degrees);
+                
                 nextSampleTime = static_cast<int>(Brain.timer(msec));
             } else {
                 std::printf("__END__\n");
