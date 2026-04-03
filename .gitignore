@@ -27,7 +27,7 @@
 # Logs
 *.log
 
-# ML artifacts (recommended)
+# ML artifacts
 Train/rawdata/
 Train/data/
 Train/models/
